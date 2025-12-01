@@ -2,11 +2,17 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import pickle
-import joblib
 import matplotlib.pyplot as plt
-from datetime import datetime
 import warnings
 warnings.filterwarnings('ignore')
+
+# Try to import joblib, but continue without it if not available
+try:
+    import joblib
+    JOBLIB_AVAILABLE = True
+except ImportError:
+    JOBLIB_AVAILABLE = False
+    st.warning("⚠️ Joblib is not installed. Using pickle for model loading.")
 
 # Set page configuration
 st.set_page_config(
@@ -16,7 +22,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS for better styling
+# Custom CSS for better styling (removed upload-box styling)
 st.markdown("""
 <style>
     .main-header {
@@ -53,13 +59,6 @@ st.markdown("""
     .stButton > button:hover {
         background-color: #45a049;
     }
-    .upload-box {
-        border: 2px dashed #4CAF50;
-        border-radius: 10px;
-        padding: 20px;
-        text-align: center;
-        margin: 10px 0;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -76,10 +75,29 @@ if 'model' not in st.session_state:
 if 'model_loaded' not in st.session_state:
     st.session_state.model_loaded = False
 
+def load_model_from_file(uploaded_file):
+    """Load model from uploaded file with fallback options"""
+    try:
+        if JOBLIB_AVAILABLE:
+            try:
+                # Try to load with joblib first
+                model = joblib.load(uploaded_file)
+                return model, "joblib"
+            except:
+                # If joblib fails, fall back to pickle
+                uploaded_file.seek(0)  # Reset file pointer
+                model = pickle.load(uploaded_file)
+                return model, "pickle (fallback)"
+        else:
+            # Use pickle if joblib not available
+            model = pickle.load(uploaded_file)
+            return model, "pickle"
+    except Exception as e:
+        raise Exception(f"Failed to load model: {str(e)}")
+
 # Sidebar for model upload
 with st.sidebar:
     st.header("📁 Upload Model File")
-    st.markdown('<div class="upload-box">', unsafe_allow_html=True)
     
     uploaded_file = st.file_uploader(
         "Choose a .pkl file",
@@ -89,17 +107,13 @@ with st.sidebar:
     
     if uploaded_file is not None:
         try:
-            # Try to load with joblib first
-            try:
-                model = joblib.load(uploaded_file)
-            except:
-                # Fall back to pickle
-                uploaded_file.seek(0)  # Reset file pointer
-                model = pickle.load(uploaded_file)
+            # Load the model
+            model, loader_type = load_model_from_file(uploaded_file)
             
             st.session_state.model = model
             st.session_state.model_loaded = True
-            st.success("✅ Model loaded successfully!")
+            
+            st.success(f"✅ Model loaded successfully using {loader_type}!")
             
             # Display model information
             st.markdown("---")
@@ -115,7 +129,7 @@ with st.sidebar:
                 elif hasattr(model, 'n_features_'):
                     st.write(f"**Number of Features**: {model.n_features_}")
             except:
-                pass
+                st.write("**Model Type**: Unable to determine")
                 
         except Exception as e:
             st.error(f"❌ Error loading model: {str(e)}")
@@ -123,8 +137,6 @@ with st.sidebar:
     else:
         st.info("⬆️ Please upload a .pkl model file to begin")
         st.session_state.model_loaded = False
-    
-    st.markdown('</div>', unsafe_allow_html=True)
     
     # Quick instructions
     st.markdown("---")
@@ -135,6 +147,13 @@ with st.sidebar:
     3. Click **Predict Yield**
     4. View your results!
     """)
+    
+    # Technical info
+    st.markdown("---")
+    st.subheader("🔧 Technical Info")
+    st.write(f"**Joblib Available**: {JOBLIB_AVAILABLE}")
+    st.write(f"**Pandas Version**: {pd.__version__}")
+    st.write(f"**NumPy Version**: {np.__version__}")
 
 # Main content area
 if not st.session_state.model_loaded:
